@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from ._path import segment
+
 if TYPE_CHECKING:
     from .client import Nyquist
 
@@ -33,7 +35,7 @@ class MarketData:
         """
         data = self._nq._request(
             "GET",
-            f"/api/market-data/history/{ticker}",
+            f"/api/market-data/history/{segment(ticker)}",
             params={"lookback_days": days, "source": source},
         )
         return _bars_to_frame(
@@ -47,14 +49,16 @@ class MarketData:
 
         Wraps ``GET /api/market-data/stock/{ticker}``.
         """
-        return self._nq._request("GET", f"/api/market-data/stock/{ticker}")
+        return self._nq._request("GET", f"/api/market-data/stock/{segment(ticker)}")
 
     def fx(self, base: str, quote: str = "USD") -> dict[str, Any]:
         """Spot rate for a currency pair.
 
         Wraps ``GET /api/market-data/currency/{base}/{quote}``.
         """
-        return self._nq._request("GET", f"/api/market-data/currency/{base}/{quote}")
+        return self._nq._request(
+            "GET", f"/api/market-data/currency/{segment(base)}/{segment(quote)}"
+        )
 
 
 def _bars_to_frame(

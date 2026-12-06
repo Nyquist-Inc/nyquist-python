@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nyquist-mcp"
-version = "0.5.0"
-description = "MCP server for Nyquist: the agent research desk and governed quant tools for Claude, Cursor and any MCP client."
+version = "0.6.0"
+description = "MCP server for Nyquist: quantitative financial operating platform and governed quant tools for Claude, Cursor and any MCP client."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -23,7 +23,7 @@ classifiers = [
     "Topic :: Office/Business :: Financial :: Investment",
 ]
 dependencies = [
-    "nyquist-sdk>=0.5,<0.6",
+    "nyquist-sdk>=0.6,<0.7",
     "mcp>=2.2,<3",
     "mcp-types>=2.2,<3",
     "anyio>=4.5",

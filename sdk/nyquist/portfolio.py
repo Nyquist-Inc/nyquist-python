@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from ._path import segment
+
 if TYPE_CHECKING:
     from .client import Nyquist
 
@@ -37,7 +39,7 @@ class Portfolio:
 
         Wraps ``GET /api/portfolio/plans/{plan_id}``.
         """
-        return self._nq._request("GET", f"/api/portfolio/plans/{plan_id}")
+        return self._nq._request("GET", f"/api/portfolio/plans/{segment(plan_id)}")
 
 
 __all__ = ["Portfolio"]

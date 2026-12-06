@@ -58,12 +58,18 @@ class ExecutionLedger:
             "/api/execution-ledger/positions",
             params={"account_id": account_id},
         )
-        if not data:
+        # Since 2026-11-06 the response is ``{"items": [...], "scope": "mine"}``;
+        # a bare list is still read.
+        items = data.get("items", []) if isinstance(data, dict) else data
+        if not items:
             return pd.DataFrame(columns=_POSITION_COLUMNS)
-        return pd.json_normalize(data)
+        return pd.json_normalize(items)
 
     def reconciliation(self) -> dict[str, Any]:
         """Origin-store vs ledger counts per source (nonzero lag = sync drift).
+
+        Both counts are taken inside the caller's tenant. A source whose tenant cannot be
+        resolved comes back as ``status: "unknown"`` with no numbers, never as zero.
 
         Wraps ``GET /api/execution-ledger/reconciliation``.
         """
@@ -79,7 +85,10 @@ class ExecutionLedger:
     def sync(self) -> dict[str, Any]:
         """Force a full (no-watermark) resync from all sources; idempotent.
 
-        Wraps ``POST /api/execution-ledger/sync``.
+        Wraps ``POST /api/execution-ledger/sync``. Since 2026-11-06 the endpoint is
+        open only to an administrator the server has verified (role from the database
+        and 2FA), on their login session: an API key gets 401/403. A plain blotter
+        read picks up new trades without it.
         """
         return self._nq._request("POST", "/api/execution-ledger/sync")
 

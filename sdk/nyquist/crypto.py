@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from ._path import segment
+
 if TYPE_CHECKING:
     from .client import Nyquist
 
@@ -42,7 +44,7 @@ class Crypto:
         """
         data = self._nq._request(
             "GET",
-            f"/api/crypto-data/coingecko/coin/{coin_id}/chart",
+            f"/api/crypto-data/coingecko/coin/{segment(coin_id)}/chart",
             params={"vs_currency": vs_currency, "days": days},
         )
         return _series_to_frame(data)

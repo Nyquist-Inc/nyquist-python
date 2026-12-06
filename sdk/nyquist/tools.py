@@ -13,14 +13,38 @@ two apart instead of concluding the platform has no such tool.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+from ._path import segment
+from .errors import NyquistError
 
 if TYPE_CHECKING:
     from .client import Nyquist
 
 FLAG = "MANIFEST_TOOLS_ENABLED"
+
+#: The gateway's tool-id grammar: slugs joined by single dots
+#: (``api.risk.portfolio.var.post``). An id is model output in an MCP host;
+#: anything outside this grammar — ``/``, ``?``, ``#``, ``%``, an empty or
+#: ``..`` segment — would let it rewrite the request path and reach an
+#: endpoint the governed surface leaves out, so it never leaves the client.
+TOOL_ID_PATTERN = r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$"
+TOOL_ID_MAX_LENGTH = 256
+_TOOL_ID = re.compile(TOOL_ID_PATTERN)
+
+
+def _tool_segment(tool_id: str) -> str:
+    """``tool_id`` as the path segment of ``/api/ontology/tools/{id}``, or a refusal."""
+    if len(tool_id) > TOOL_ID_MAX_LENGTH or not _TOOL_ID.fullmatch(tool_id):
+        raise NyquistError(
+            None,
+            f"not a governed tool id: {tool_id[:64]!r} — ids are dot-joined slugs "
+            "such as api.zcyc.get (see tools.search)",
+        )
+    return segment(tool_id)
 
 
 @dataclass
@@ -79,7 +103,7 @@ class Tools:
         :class:`~nyquist.errors.NyquistError` (404) when the id is not in the
         governed surface, with the gateway's reason in ``detail``.
         """
-        return self._nq._request("GET", f"/api/ontology/tools/{tool_id}")
+        return self._nq._request("GET", f"/api/ontology/tools/{_tool_segment(tool_id)}")
 
     def execute(self, tool_id: str, params: dict[str, Any] | None = None) -> Any:
         """Run one tool with ``params`` and return its result.
@@ -92,7 +116,7 @@ class Tools:
         """
         data = self._nq._request(
             "POST",
-            f"/api/ontology/tools/{tool_id}/execute",
+            f"/api/ontology/tools/{_tool_segment(tool_id)}/execute",
             json_body={"parameters": dict(params or {})},
         )
         if isinstance(data, dict) and "result" in data:
@@ -107,4 +131,4 @@ class Tools:
         return self._nq._request("GET", "/api/ontology/tools/governance")
 
 
-__all__ = ["FLAG", "ToolSearch", "Tools"]
+__all__ = ["FLAG", "TOOL_ID_MAX_LENGTH", "TOOL_ID_PATTERN", "ToolSearch", "Tools"]

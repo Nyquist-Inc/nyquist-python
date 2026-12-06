@@ -1,4 +1,4 @@
-"""Nyquist — Python SDK for the Nyquist agent research desk and quant API.
+"""Nyquist — Python SDK for the Nyquist quantitative financial operating platform and API.
 
 Quickstart::
 
@@ -16,7 +16,13 @@ from .client import Nyquist
 from .desk import Debate, Turn
 from .errors import NyquistError
 from .ontology import AskResult
+from .stream import StreamEvent
 from .tools import ToolSearch
+from .webhooks import construct_event, verify_signature
 
-__version__ = "0.5.0"
-__all__ = ["AskResult", "Debate", "Nyquist", "NyquistError", "ToolSearch", "Turn", "__version__"]
+__version__ = "0.6.0"
+__all__ = [
+    "AskResult", "Debate", "Nyquist", "NyquistError", "StreamEvent", "ToolSearch", "Turn",
+    "__version__",
+    "construct_event", "verify_signature",
+]

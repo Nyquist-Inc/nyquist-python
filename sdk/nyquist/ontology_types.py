@@ -21,6 +21,7 @@ ObjectKind = Literal[
     'case',
     'check',
     'check_report',
+    'collateral_allocation',
     'committee_pack',
     'correlation_matrix',
     'counterparty',
@@ -121,6 +122,7 @@ OBJECT_KINDS: tuple[ObjectKind, ...] = (
     'case',
     'check',
     'check_report',
+    'collateral_allocation',
     'committee_pack',
     'correlation_matrix',
     'counterparty',
@@ -318,7 +320,7 @@ class Case(TypedDict):
 
 
 class Check(TypedDict):
-    """Object kind ``check`` — no title field."""
+    """Object kind ``check`` — title field ``rule``."""
 
     rid: str
     kind: NotRequired[Literal['check']]
@@ -334,7 +336,7 @@ class Check(TypedDict):
 
 
 class CheckReport(TypedDict):
-    """Object kind ``check_report`` — no title field."""
+    """Object kind ``check_report`` — title field ``rule``."""
 
     rid: str
     kind: NotRequired[Literal['check_report']]
@@ -358,6 +360,35 @@ class CheckReport(TypedDict):
     config_hash: str
     marking: NotRequired[Literal['public', 'internal', 'confidential', 'restricted']]
     checked_at: NotRequired[str]
+
+
+class CollateralAllocation(TypedDict):
+    """Object kind ``collateral_allocation`` — title field ``label``."""
+
+    object_id: str
+    kind: NotRequired[Literal['collateral_allocation']]
+    created_at: NotRequired[str]
+    marking: NotRequired[Literal['public', 'internal', 'confidential', 'restricted']]
+    label: str
+    owner_id: NotRequired[str | None]
+    objective: Literal['min_cost', 'max_release']
+    status: Literal['optimal', 'infeasible']
+    n_primes: int
+    n_kinds: int
+    n_moves: int
+    total_required: float
+    requirements_met_before: bool
+    total_shortfall: NotRequired[float | None]
+    face_before: NotRequired[float | None]
+    face_after: NotRequired[float | None]
+    released_face: NotRequired[float | None]
+    annual_cost_before: NotRequired[float | None]
+    annual_cost_after: NotRequired[float | None]
+    annual_saving: NotRequired[float | None]
+    moves: NotRequired[list[Any]]
+    primes: NotRequired[list[Any]]
+    as_of: str
+    attributes: NotRequired[dict[str, Any]]
 
 
 class CommitteePack(TypedDict):
@@ -880,8 +911,8 @@ class OperationalPicture(TypedDict):
     kind: NotRequired[Literal['operational_picture']]
     created_at: NotRequired[str]
     marking: NotRequired[Literal['public', 'internal', 'confidential', 'restricted']]
-    alert_level: Literal['green', 'amber', 'red']
-    composite_score: float
+    alert_level: Literal['green', 'amber', 'red', 'unknown']
+    composite_score: float | None
     n_green: int
     n_amber: int
     n_red: int
@@ -1051,7 +1082,7 @@ class Position(TypedDict):
 
 
 class PricingModel(TypedDict):
-    """Object kind ``pricing_model`` — no title field."""
+    """Object kind ``pricing_model`` — title field ``model_family``."""
 
     object_id: str
     kind: NotRequired[Literal['pricing_model']]
@@ -1118,7 +1149,7 @@ class RiskLimit(TypedDict):
 
 
 class Scenario(TypedDict):
-    """Object kind ``scenario`` — no title field."""
+    """Object kind ``scenario`` — title field ``name``."""
 
     rid: str
     kind: NotRequired[Literal['scenario']]
@@ -1375,6 +1406,7 @@ OBJECT_TYPES: dict[ObjectKind, type] = {
     'case': Case,
     'check': Check,
     'check_report': CheckReport,
+    'collateral_allocation': CollateralAllocation,
     'committee_pack': CommitteePack,
     'correlation_matrix': CorrelationMatrix,
     'counterparty': Counterparty,
@@ -1430,8 +1462,9 @@ TITLE_FIELDS: dict[ObjectKind, str | None] = {
     'analysis_run': 'label',
     'backtest_result': None,
     'case': 'title',
-    'check': None,
-    'check_report': None,
+    'check': 'rule',
+    'check_report': 'rule',
+    'collateral_allocation': 'label',
     'committee_pack': 'label',
     'correlation_matrix': None,
     'counterparty': 'legal_name',
@@ -1463,11 +1496,11 @@ TITLE_FIELDS: dict[ObjectKind, str | None] = {
     'portfolio_company': 'name',
     'portfolio_optimization': None,
     'position': None,
-    'pricing_model': None,
+    'pricing_model': 'model_family',
     'regime_state': 'state_id',
     'regulatory_norm': 'citation',
     'risk_limit': 'metric',
-    'scenario': None,
+    'scenario': 'name',
     'scenario_detection': 'scenario',
     'sensor': 'phenomenon',
     'settlement_instruction': 'instruction_id',
@@ -1495,6 +1528,7 @@ SEARCHABLE_PROPERTIES: dict[ObjectKind, dict[str, str]] = {
     'case': {'actor_id': 'p_actor'},
     'check': {},
     'check_report': {'status': 'p_check_status', 'intent': 'p_check_intent'},
+    'collateral_allocation': {},
     'committee_pack': {},
     'correlation_matrix': {},
     'counterparty': {'legal_name': 'p_legal_name', 'jurisdiction': 'p_jurisdiction'},
@@ -1644,6 +1678,7 @@ __all__ = [
     "Case",
     "Check",
     "CheckReport",
+    "CollateralAllocation",
     "CommitteePack",
     "CorrelationMatrix",
     "Counterparty",

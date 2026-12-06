@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nyquist-sdk"
-version = "0.5.0"
-description = "Python SDK and `nyq` CLI for Nyquist, the agent research desk for funds: market data, risk, the bull/bear debate and governed quant tools."
+version = "0.6.0"
+description = "Python SDK and nyq CLI for Nyquist, the quantitative financial operating platform: valuation, risk, stress runs and governed quant tools."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -32,7 +32,8 @@ dependencies = [
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.7"]
-mcp = ["nyquist-mcp>=0.5,<0.6"]
+verify = ["cryptography>=50"]
+mcp = ["nyquist-mcp>=0.6,<0.7"]
 dev = ["pytest>=8.0", "ruff>=0.5", "build>=1.2"]
 
 [project.urls]

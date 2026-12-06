@@ -109,3 +109,75 @@ def test_governance_is_passed_through():
                                          "by_permission": {"none": 3}, "by_method": {"GET": 3}})
 
     assert make_client(handler).tools.governance()["total_tools"] == 3
+
+
+# ── F34: the id is model output; it must not choose the request target ──────
+
+#: Ids a prompt-injected agent could send. Each one, put into the path raw,
+#: leaves ``/api/ontology/tools/{id}/execute``: ``..`` is collapsed by httpx,
+#: ``?`` starts a query string, ``#`` cuts ``/execute`` off, ``/`` adds a
+#: segment, ``%`` smuggles an escape the server decodes.
+_HOSTILE_IDS = [
+    "../../execution-ledger/sync#",
+    "../../execution-ledger/sync?",
+    "../../execution-ledger/trades?limit=1000#",
+    "api.zcyc.get?as_of=2020-01-01#",
+    "api.zcyc.get#",
+    "api/zcyc/get",
+    "..",
+    ".",
+    "",
+    "api..get",
+    ".api.get",
+    "api.get.",
+    "%2e%2e",
+    "api.zcyc.get\n",
+    "a" * 257,
+]
+
+
+def _recording_handler(sent: list[str]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.raw_path.decode())
+        return httpx.Response(200, json={"tool_id": "reached", "result": "reached"})
+
+    return handler
+
+
+@pytest.mark.parametrize("tool_id", _HOSTILE_IDS)
+def test_execute_never_sends_an_id_that_rewrites_the_request_path(tool_id):
+    sent: list[str] = []
+    try:
+        make_client(_recording_handler(sent)).tools.execute(tool_id, {})
+    except NyquistError as exc:
+        refusal = exc
+    else:
+        refusal = None
+    # Before the fix "../../execution-ledger/sync#" arrived here as
+    # POST /api/execution-ledger/sync — past the deny-first tool policy.
+    assert sent == []
+    assert refusal is not None and refusal.status_code is None
+
+
+@pytest.mark.parametrize("tool_id", _HOSTILE_IDS)
+def test_get_never_sends_an_id_that_rewrites_the_request_path(tool_id):
+    sent: list[str] = []
+    try:
+        make_client(_recording_handler(sent)).tools.get(tool_id)
+    except NyquistError as exc:
+        refusal = exc
+    else:
+        refusal = None
+    assert sent == []
+    assert refusal is not None and refusal.status_code is None
+
+
+@pytest.mark.parametrize(
+    "tool_id",
+    ["api.zcyc.get", "api.risk.portfolio.var.post", "api.ontology.by_object_id.get", "x",
+     "api.desk.circuit_breakers.by_cb_name_path.get"],
+)
+def test_real_ids_still_reach_the_execute_route(tool_id):
+    sent: list[str] = []
+    make_client(_recording_handler(sent)).tools.execute(tool_id, {})
+    assert sent == [f"/api/ontology/tools/{tool_id}/execute"]

@@ -6,7 +6,12 @@ Verbs, each honest about what it could not do:
   (0600) after the gateway has accepted the key;
 * ``nyq quote`` / ``nyq history`` / ``nyq desk`` — research verbs
   (:mod:`nyquist.cli_research`);
+* ``nyq admin …`` — the firm console (users, grants, policy, audit, SSO) on the
+  same endpoints as the portal screen; needs a ``firm_admin`` key
+  (:mod:`nyquist.cli_admin`);
 * ``nyq mcp`` — serve the MCP tools over stdio (needs ``pip install nyquist-mcp``);
+* ``nyq handoff pull <id>`` — write the notebook the portal's «Open in Studio» prepared for a
+  leaf into the current folder (:mod:`nyquist.handoffs`);
 * ``nyq tools search <words…>`` — rank governed tools; says when the surface
   is switched off instead of reporting "no match";
 * ``nyq tools call <tool_id> [--json '{…}' | --file p.json]`` — execute one
@@ -37,7 +42,8 @@ from typing import IO, Any
 
 import httpx
 
-from . import __version__
+from . import __version__, attestation
+from .cli_admin import KEYLESS_COMMANDS, add_admin_commands
 from .cli_research import add_research_commands
 from .client import DEFAULT_BASE_URL, Nyquist, checked_base_url, clean_api_key
 from .errors import NyquistError
@@ -289,6 +295,44 @@ def cmd_login(args, settings: Settings, transport, out: IO[str], err: IO[str]) -
     return EXIT_OK
 
 
+# ── handoff ──────────────────────────────────────────────────────────────────
+
+
+def _read_json(path: str, err: IO[str]) -> Any:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"nyq: cannot read {path}: {type(exc).__name__}", file=err)
+        return None
+
+
+def cmd_attest_verify(args, settings: Settings, transport, out: IO[str], err: IO[str]) -> int:
+    """Check a saved signed block offline: no key, no network, only the public keys."""
+    block = _read_json(args.file, err)
+    keys = _read_json(args.keys, err) if args.keys else None
+    if not isinstance(block, dict) or (args.keys and not isinstance(keys, dict)):
+        if isinstance(block, list | str | int | float):
+            print(f"nyq: cannot read {args.file}: not a JSON object", file=err)
+        return EXIT_USAGE
+    try:
+        verdict = attestation.verify(block, keys=keys, pin=args.pin, pin_pq=args.pin_pq)
+    except ImportError:
+        print(f"nyq: {attestation.INSTALL_HINT}", file=err)
+        return EXIT_USAGE
+    if args.json:
+        print(json.dumps(verdict.as_dict(), ensure_ascii=False), file=out)
+    else:
+        print("\n".join(attestation.describe(verdict)), file=out)
+    return EXIT_OK if verdict.valid else EXIT_FAIL
+
+
+def cmd_handoff_pull(args, settings: Settings, transport, out: IO[str], err: IO[str]) -> int:
+    with _client(settings, transport) as nq:
+        path = nq.handoffs.pull(args.handoff_id, args.dir, force=args.force)
+    print(f"notebook written: {path}", file=out)
+    return EXIT_OK
+
+
 # ── mcp ──────────────────────────────────────────────────────────────────────
 
 
@@ -310,8 +354,8 @@ def cmd_mcp(args, settings: Settings, transport, out: IO[str], err: IO[str]) -> 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nyq",
-        description="Nyquist — the agent research desk, governed tools and deployment "
-                    "checks from the terminal.",
+        description="Nyquist — quantitative financial operating platform, governed tools and "
+                    "deployment checks from the terminal.",
         epilog="exit codes: 0 done · 1 platform refused/failed · 2 usage or config error · "
                "3 doctor: some checks skipped, none failed",
     )
@@ -326,6 +370,7 @@ def build_parser() -> argparse.ArgumentParser:
     login.set_defaults(handler=cmd_login)
 
     add_research_commands(sub)
+    add_admin_commands(sub)
 
     tools = sub.add_parser("tools", help="the governed tool surface")
     tools_sub = tools.add_subparsers(dest="tools_command", required=True)
@@ -343,6 +388,34 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--file", help="path to a JSON file with the parameters")
     call.set_defaults(handler=cmd_tools_call)
 
+    handoff = sub.add_parser("handoff", help="notebooks handed over from a portal leaf")
+    handoff_sub = handoff.add_subparsers(dest="handoff_command", required=True)
+    pull = handoff_sub.add_parser(
+        "pull", help="write the notebook of a handoff (portal: «Open in Studio») into a folder"
+    )
+    pull.add_argument("handoff_id")
+    pull.add_argument("--dir", default=".", help="target folder (default: the current one)")
+    pull.add_argument("--force", action="store_true", help="overwrite an existing file")
+    pull.set_defaults(handler=cmd_handoff_pull)
+
+    attest = sub.add_parser(
+        "attest", help="signed blocks: reserves commitment, audit checkpoint, evidence pack"
+    )
+    attest_sub = attest.add_subparsers(dest="attest_command", required=True)
+    attest_verify = attest_sub.add_parser(
+        "verify", help="check both signatures of a saved block offline, with the public keys alone"
+    )
+    attest_verify.add_argument("file", help="the saved block (JSON)")
+    attest_verify.add_argument(
+        "--keys", help="public keys (JSON) when the block carries none: an evidence pack"
+    )
+    attest_verify.add_argument("--pin", help="accept only this Ed25519 key id")
+    attest_verify.add_argument("--pin-pq", help="accept only this ML-DSA-65 key id")
+    attest_verify.add_argument(
+        "--json", action="store_true", help="print the verdict as JSON (for scripts)"
+    )
+    attest_verify.set_defaults(handler=cmd_attest_verify)
+
     doctor = sub.add_parser("doctor", help="probe the deployment: health, tools, agents")
     doctor.set_defaults(handler=cmd_doctor)
 
@@ -355,7 +428,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 #: Verbs that run without a stored key: doctor reports its absence, login
 #: obtains one, and the MCP server starts anyway so a client can list tools.
-_KEYLESS = frozenset({"doctor", "login", "mcp"})
+_KEYLESS = frozenset({"attest", "doctor", "login", "mcp"})
 
 
 def main(
@@ -376,7 +449,9 @@ def main(
     settings = resolve_settings(
         args, os.environ if env is None else env, config_path or DEFAULT_CONFIG
     )
-    if args.command not in _KEYLESS and not settings.api_key:
+    verb = f"{getattr(args, 'admin_group', '')} {getattr(args, 'admin_verb', '')}"
+    keyless = args.command in _KEYLESS or (args.command == "admin" and verb in KEYLESS_COMMANDS)
+    if not keyless and not settings.api_key:
         print("no API key: set NYQUIST_API_KEY, pass --api-key, or run `nyq login`", file=err)
         return EXIT_USAGE
     try:

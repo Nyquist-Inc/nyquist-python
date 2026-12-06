@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from ._path import segment
 from .errors import NyquistError
 
 if TYPE_CHECKING:
@@ -93,7 +94,7 @@ class Datasets:
 
         Wraps ``GET /api/datasets/{dataset_id}``.
         """
-        return self._nq._request("GET", f"/api/datasets/{dataset_id}")
+        return self._nq._request("GET", f"/api/datasets/{segment(dataset_id)}")
 
     def load(self, dataset_id: str) -> pd.DataFrame:
         """Fetch a dataset's underlying data back as a DataFrame.
@@ -106,7 +107,7 @@ class Datasets:
         ``csv`` -> :func:`pandas.read_csv`.
         """
         meta = self.get(dataset_id)
-        resp = self._nq._client.get(f"/api/datasets/{dataset_id}/data")
+        resp = self._nq._client.get(f"/api/datasets/{segment(dataset_id)}/data")
         if resp.status_code >= 400:
             raise NyquistError(resp.status_code, _binary_detail(resp))
         buf = io.BytesIO(resp.content)
@@ -119,7 +120,7 @@ class Datasets:
 
         Wraps ``DELETE /api/datasets/{dataset_id}`` -> ``{deleted: true, id}``.
         """
-        return self._nq._request("DELETE", f"/api/datasets/{dataset_id}")
+        return self._nq._request("DELETE", f"/api/datasets/{segment(dataset_id)}")
 
 
 def _binary_detail(resp: Any) -> str:

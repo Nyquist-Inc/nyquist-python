@@ -28,6 +28,7 @@ from .crypto import Crypto
 from .datasets import Datasets
 from .desk import Desk
 from .errors import NyquistError
+from .handoffs import Handoffs
 from .ledger import ExecutionLedger
 from .macro import Macro
 from .marketdata import MarketData
@@ -35,11 +36,18 @@ from .ontology import Ontology
 from .portfolio import Portfolio
 from .reports import Reports
 from .risk import Risk
+from .runs import Runs
+from .stream import Stream
 from .stress import Stress
 from .tools import Tools
+from .webhooks import Webhooks
 
 DEFAULT_BASE_URL = "https://api.nyquist.pro"
 API_KEY_HEADER = "X-API-Key"
+#: Every gateway response names the run card its request would leave (server: ``X-Nyquist-Run-Id``).
+RUN_ID_HEADER = "x-nyquist-run-id"
+#: Verbs the generic :meth:`Nyquist.request` accepts; anything else is a typo or a probe.
+HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 #: A streamed agent turn is one model call; the gap between two events is
 #: bounded by the slowest turn, not by the whole debate.
 STREAM_TIMEOUT = httpx.Timeout(30.0, read=300.0)
@@ -72,6 +80,8 @@ class Nyquist:
     ) -> None:
         key = clean_api_key(api_key if api_key is not None else os.getenv("NYQUIST_API_KEY"))
         self.api_key = key
+        #: Run id the gateway printed on the latest response; ``None`` before the first one.
+        self.last_run_id: str | None = None
         self.base_url = checked_base_url(base_url)
         if client is not None:
             self._client = client
@@ -98,6 +108,10 @@ class Nyquist:
         self.datasets = Datasets(self)
         self.reports = Reports(self)
         self.tools = Tools(self)
+        self.webhooks = Webhooks(self)
+        self.stream = Stream(self)
+        self.handoffs = Handoffs(self)
+        self.runs = Runs(self)
         # Optional matplotlib helpers; matplotlib is imported lazily inside the
         # helpers so the SDK works fine without the [plot] extra installed.
         self.plot = _plot
@@ -155,6 +169,33 @@ class Nyquist:
             "POST", path, params=params, json_body=json, files=files, data=data
         )
 
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+        files: Any = None,
+        data: Any = None,
+    ) -> Any:
+        """Generic call — any verb, any endpoint the API key can reach.
+
+        The same client as every typed method: the key header, the timeout
+        and the error handling are shared. Returns parsed JSON (or raw text for
+        a non-JSON reply); raises :class:`NyquistError` on any non-2xx.
+        ``path`` is relative to ``base_url`` and starts with a single ``/``;
+        ``None`` values in ``params`` are dropped. This is the call the portal's
+        «Copy as SDK code» snippet reproduces a leaf's calculation with.
+
+        Example::
+
+            nq.request("POST", "/api/stress/test", json={"scenario": "rates_up_200bp"})
+        """
+        return self._request(
+            method, path, params=params, json_body=json, files=files, data=data
+        )
+
     # -- core request helper -------------------------------------------------
 
     def _request(
@@ -168,6 +209,8 @@ class Nyquist:
         data: Any = None,
     ) -> Any:
         """Issue one request, raising :class:`NyquistError` on any failure."""
+        method = _checked_method(method)
+        _checked_path(path)
         try:
             resp = self._client.request(
                 method, path, params=_clean(params), json=json_body,
@@ -176,6 +219,7 @@ class Nyquist:
         except httpx.HTTPError as exc:
             raise _transport_error(f"request to {path}", exc) from None
 
+        self.last_run_id = resp.headers.get(RUN_ID_HEADER) or self.last_run_id
         if resp.status_code >= 400:
             raise NyquistError(resp.status_code, _detail(resp))
 
@@ -259,6 +303,27 @@ def checked_base_url(base_url: str) -> str:
     return url
 
 
+def _checked_method(method: str) -> str:
+    """The verb upper-cased, or a refusal before any request leaves."""
+    verb = str(method).upper()
+    if verb not in HTTP_METHODS:
+        raise NyquistError(None, f"unsupported HTTP method {method!r}")
+    return verb
+
+
+def _checked_path(path: str) -> None:
+    """Refuse a path that could send the key to another host.
+
+    httpx resolves an absolute URL (or a ``//host`` reference) against the base
+    URL by REPLACING it, and the client's default headers, ``X-API-Key``
+    included, go with the request.
+    """
+    if not isinstance(path, str) or not path.startswith("/") or path.startswith(("//", "/\\")):
+        raise NyquistError(
+            None, "path must be relative to base_url and start with a single '/'"
+        )
+
+
 def _transport_error(what: str, exc: httpx.HTTPError) -> NyquistError:
     # A protocol error echoes the offending request bytes (a header value) —
     # name the class, never the text.
@@ -281,7 +346,13 @@ def _detail(resp: httpx.Response) -> str:
     except ValueError:
         return resp.text or resp.reason_phrase
     if isinstance(body, dict) and "detail" in body:
-        return str(body["detail"])
+        detail = body["detail"]
+        # A structured platform refusal (firm contract, firm policy): show the person the
+        # sentence and the reason code, not the repr of a dict.
+        if isinstance(detail, dict) and detail.get("message"):
+            code = detail.get("code")
+            return f"{detail['message']} [{code}]" if code else str(detail["message"])
+        return str(detail)
     return resp.text or resp.reason_phrase
 
 

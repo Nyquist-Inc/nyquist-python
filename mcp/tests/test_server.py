@@ -12,7 +12,7 @@ import httpx
 import pytest
 from mcp.client import Client
 
-from nyquist_mcp.server import INSTRUCTIONS, build_server
+from nyquist_mcp.server import INSTRUCTIONS, TOOL_ID_PATTERN, build_server
 
 pytestmark = pytest.mark.anyio
 
@@ -218,6 +218,53 @@ async def test_search_describe_call_round_trip():
     called = await _call(server, "nyquist_call_tool",
                          {"tool_id": "api.zcyc.get", "parameters": {"date": "2026-09-22"}})
     assert called.structured_content == {"tool_id": "api.zcyc.get", "result": {"points": [[1, 0.041]]}}
+
+
+#: tool_id is model output. Raw in the path, each of these leaves
+#: /api/ontology/tools/{id}/execute (F34): ``..`` collapses, ``?`` starts a
+#: query, ``#`` drops /execute, ``/`` adds a segment.
+_HOSTILE_IDS = [
+    "../../execution-ledger/sync#",
+    "../../execution-ledger/sync?",
+    "api.zcyc.get?as_of=2020-01-01#",
+    "api/zcyc/get",
+    "..",
+    "",
+    "api..get",
+    "%2e%2e",
+    "a" * 257,
+]
+
+
+@pytest.mark.parametrize("tool", ["nyquist_call_tool", "nyquist_describe_tool"])
+@pytest.mark.parametrize("tool_id", _HOSTILE_IDS)
+async def test_a_tool_id_that_would_rewrite_the_path_never_reaches_the_platform(tool, tool_id):
+    sent: list[str] = []
+
+    def handler(request):
+        sent.append(request.url.raw_path.decode())
+        return httpx.Response(200, json={"tool_id": "reached", "result": "reached"})
+
+    result = await _call(_server(handler), tool, {"tool_id": tool_id})
+    # Before the fix "../../execution-ledger/sync#" arrived as
+    # POST /api/execution-ledger/sync with the user's key.
+    assert sent == []
+    assert result.is_error
+
+
+async def test_the_tool_id_schema_tells_the_host_the_grammar():
+    async with Client(_server(_never)) as client:
+        listed = {t.name: t for t in (await client.list_tools()).tools}
+    for name in ("nyquist_call_tool", "nyquist_describe_tool"):
+        prop = listed[name].input_schema["properties"]["tool_id"]
+        assert prop["pattern"] == TOOL_ID_PATTERN
+        assert prop["maxLength"] == 256
+
+
+def test_the_schema_grammar_is_the_sdks():
+    from nyquist import tools
+
+    assert (TOOL_ID_PATTERN, 256) == (tools.TOOL_ID_PATTERN, tools.TOOL_ID_MAX_LENGTH)
 
 
 # ── debate: cut stream, failing progress, cancellation ───────────────────────

@@ -6,84 +6,50 @@ from typing import Any
 
 import httpx
 import pandas as pd
-import pytest
-
-from nyquist import NyquistError
 
 from .conftest import make_client
 
 # ── Stress ────────────────────────────────────────────────────────────────
 
 
-def test_stress_submit_returns_job_id():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/stress/submit"
-        assert json.loads(request.content) == {
-            "portfolio": {"NVDA": 0.5, "AAPL": 0.5},
-            "scenario": "rates_up_200bp",
-        }
-        return httpx.Response(202, json={"job_id": "job-1", "status": "enqueued"})
-
-    job_id = make_client(handler).stress.submit(
-        {"portfolio": {"NVDA": 0.5, "AAPL": 0.5}, "scenario": "rates_up_200bp"}
-    )
-    assert job_id == "job-1"
-
-
-def test_stress_job_returns_hash_state():
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/stress/job/job-1"
-        return httpx.Response(200, json={"status": "running", "progress": 0.4})
-
-    out = make_client(handler).stress.job("job-1")
-    assert out["status"] == "running"
-
-
-def test_stress_run_polls_until_completed():
-    calls = {"n": 0}
+def test_stress_test_posts_the_body_and_returns_the_result():
+    body = {
+        "mu": [0.08, 0.05],
+        "cov_matrix": [[0.04, 0.0], [0.0, 0.01]],
+        "initial_capital": 1_000_000,
+        "risk_free_rate": 0.02,
+        "gamma": 3.0,
+        "scenarios": [{"name": "vol", "key": "vol_shock"}],
+        "weights": [0.6, 0.4],
+    }
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/stress/submit":
-            return httpx.Response(202, json={"job_id": "job-2", "status": "enqueued"})
-        calls["n"] += 1
-        if calls["n"] < 3:
-            return httpx.Response(200, json={"status": "running", "progress": 0.5})
-        return httpx.Response(
-            200,
-            json={"status": "completed", "progress": 1.0, "result": {"var": 0.05}},
-        )
+        assert request.method == "POST"
+        assert request.url.path == "/api/stress/test"
+        assert json.loads(request.content) == body
+        return httpx.Response(200, json={"scenarios": [{"name": "vol"}]})
 
-    result = make_client(handler).stress.run(
-        {"portfolio": {"NVDA": 1.0}, "scenario": "x"}, poll_interval=0.001
-    )
-    assert result == {"var": 0.05}
-    assert calls["n"] == 3
+    out = make_client(handler).stress.test(body)
+    assert out == {"scenarios": [{"name": "vol"}]}
 
 
-def test_stress_run_raises_on_failed_job():
+def test_stress_symbol_test_posts_to_the_symbol_route():
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/stress/submit":
-            return httpx.Response(202, json={"job_id": "job-3", "status": "enqueued"})
-        return httpx.Response(200, json={"status": "failed", "error": "boom"})
+        assert request.url.path == "/api/stress/symbol/test"
+        assert json.loads(request.content) == {"symbols": ["SBER"]}
+        return httpx.Response(200, json={"scenarios": []})
 
-    with pytest.raises(NyquistError) as exc:
-        make_client(handler).stress.run(
-            {"portfolio": {}, "scenario": "x"}, poll_interval=0.001
-        )
-    assert "boom" in exc.value.detail
+    assert make_client(handler).stress.symbol_test({"symbols": ["SBER"]}) == {"scenarios": []}
 
 
-def test_stress_run_raises_on_timeout():
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/stress/submit":
-            return httpx.Response(202, json={"job_id": "job-4", "status": "enqueued"})
-        return httpx.Response(200, json={"status": "running", "progress": 0.1})
+def test_stress_has_no_queue_client_left():
+    """`/api/stress/submit` answers 400 (no computation behind the queue).
 
-    with pytest.raises(NyquistError) as exc:
-        make_client(handler).stress.run(
-            {"portfolio": {}, "scenario": "x"}, poll_interval=0.001, timeout=0.005
-        )
-    assert "did not complete" in exc.value.detail
+    The client no longer calls it.
+    """
+    stress = make_client(lambda request: httpx.Response(200, json={})).stress
+    for gone in ("submit", "job", "run"):
+        assert not hasattr(stress, gone), f"stress.{gone} led to a queue with no computation"
 
 
 def test_stress_scenarios_returns_list():
@@ -404,6 +370,27 @@ def test_ledger_positions_builds_frame():
                     "last_price": "100", "last_executed_at": "2026-07-01T00:00:00+00:00",
                 },
             ],
+        )
+
+    df = make_client(handler).ledger.positions()
+    assert len(df) == 1
+    assert df.iloc[0]["instrument"] == "NVDA"
+
+
+def test_ledger_positions_reads_the_object_shape_with_scope():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "scope": "mine",
+                "items": [
+                    {
+                        "instrument": "NVDA", "source": "TRADFI", "net_quantity": "10",
+                        "gross_notional": "1000", "net_notional": "1000", "trades": 2,
+                        "last_price": "100", "last_executed_at": "2026-07-01T00:00:00+00:00",
+                    },
+                ],
+            },
         )
 
     df = make_client(handler).ledger.positions()

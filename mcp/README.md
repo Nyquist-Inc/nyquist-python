@@ -2,11 +2,10 @@
 
 <!-- mcp-name: com.getnyquist/nyquist -->
 
-The agent research desk for funds under $500M AUM, as tools for Claude, Cursor
-and any other MCP client. Give it a ticker: one agent argues the bull case, one
-the bear case, a judge rules, and the reasoning comes back with the call. The
-same server reaches the rest of the Nyquist platform — market data, VaR, and
-hundreds of governed read-or-compute tools found by search.
+Quantitative-based financial operating platform, as tools for Claude, Cursor
+and any other MCP client. Multi-asset valuation, factor risk decomposition,
+and pre-trade decision support. The same server reaches the rest of the Nyquist
+platform — market data, VaR, stress testing, and hundreds of governed tools.
 
 Every tool calls the Nyquist API with **your own API key** and returns what the
 platform computed. Nothing is estimated on the client side: a refusal comes back

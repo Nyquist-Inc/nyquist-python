@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ._path import segment
 from .stress import _poll_job
 
 if TYPE_CHECKING:
@@ -10,7 +11,7 @@ if TYPE_CHECKING:
 
 
 class Backtest:
-    """Portfolio backtesting — the sync ``/run`` deprecation shim plus the
+    """Portfolio backtesting — the sync ``/run`` and ``/historical`` routes plus the
     async-job contract (202 ``{job_id}`` → poll ``GET /job/{id}``).
     Reachable with an API key.
     """
@@ -19,13 +20,13 @@ class Backtest:
         self._nq = nq
 
     def run(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Synchronous backtest run (deprecation shim — Sunset header set
-        server-side; prefer :meth:`submit` + :meth:`job`).
+        """Synchronous backtest run (for long runs prefer :meth:`submit` +
+        :meth:`job`; this route is not scheduled for removal).
 
-        Wraps ``POST /api/backtest/run``. Accepts either the legacy
-        ``{mu, cov_matrix, ...}`` Monte-Carlo payload (returns the full
-        result) or the newer ``{symbols, strategy, ...}`` shape (returns a
-        deterministic ack).
+        Wraps ``POST /api/backtest/run``. ``payload`` is the Monte-Carlo
+        body ``{mu, cov_matrix, risk_free_rate, gamma, ...}``; any other
+        shape (``{symbols, ...}``, ``{kind, params}``) is refused with a 400
+        that points to :meth:`submit`.
         """
         return self._nq._request("POST", "/api/backtest/run", json_body=payload)
 
@@ -59,7 +60,7 @@ class Backtest:
 
         Wraps ``GET /api/backtest/job/{id}``; 404 once the 24h TTL elapses.
         """
-        return self._nq._request("GET", f"/api/backtest/job/{job_id}")
+        return self._nq._request("GET", f"/api/backtest/job/{segment(job_id)}")
 
     def run_async(
         self,
@@ -70,14 +71,14 @@ class Backtest:
     ) -> dict[str, Any]:
         """Submit and block until the async job reaches a terminal state.
 
-        Mirrors :meth:`~nyquist.stress.Stress.run` — see :meth:`submit`.
+        Polls the job queue — see :meth:`submit`.
         Raises :class:`~nyquist.errors.NyquistError` on job failure or
         timeout.
         """
         job_id = self.submit(payload)
         return _poll_job(
             self._nq,
-            f"/api/backtest/job/{job_id}",
+            f"/api/backtest/job/{segment(job_id)}",
             poll_interval=poll_interval,
             timeout=timeout,
         )

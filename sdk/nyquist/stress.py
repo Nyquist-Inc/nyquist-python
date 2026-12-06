@@ -1,7 +1,7 @@
-"""Stress sub-client — wraps ``/api/stress/*`` (async-job contract).
+"""Stress sub-client — wraps the synchronous ``/api/stress/*`` endpoints.
 
-Also hosts :func:`_poll_job`, the shared submit→poll helper reused by
-:class:`~nyquist.backtest.Backtest` (one polling implementation, not two).
+Also hosts :func:`_poll_job`, the shared submit→poll helper used by
+:class:`~nyquist.backtest.Backtest` (one polling implementation).
 """
 from __future__ import annotations
 
@@ -15,53 +15,31 @@ if TYPE_CHECKING:
 
 
 class Stress:
-    """Portfolio stress-testing over the async-job contract (202
-    ``{job_id}`` → poll ``GET /job/{id}``). Reachable with an API key.
+    """Portfolio stress-testing over the synchronous endpoints. Reachable with an API key.
+
+    There is no queued variant: ``POST /api/stress/submit`` answers 400 (no
+    computation stands behind the queue), so ``submit`` / ``job`` / ``run`` were
+    removed rather than left pointing at a refusal.
     """
 
     def __init__(self, nq: Nyquist) -> None:
         self._nq = nq
 
-    def submit(self, payload: dict[str, Any]) -> str:
-        """Enqueue a stress job, returning its ``job_id``.
+    def test(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Stress a book given by return/covariance inputs and scenarios.
 
-        Wraps ``POST /api/stress/submit`` (202 ``{job_id, status}``).
-        ``payload`` is the raw submit body, e.g.
-        ``{"portfolio": {...}, "scenario": "rates_up_200bp"}``.
+        Wraps ``POST /api/stress/test``. ``payload`` is the raw request body
+        (``mu`` or ``factor_shock``, ``cov_matrix``, ``initial_capital``,
+        ``risk_free_rate``, ``gamma``, ``scenarios``, ``weights`` ...).
         """
-        data = self._nq._request("POST", "/api/stress/submit", json_body=payload)
-        return data["job_id"]
+        return self._nq._request("POST", "/api/stress/test", json_body=payload)
 
-    def job(self, job_id: str) -> dict[str, Any]:
-        """Fetch the current HASH state for ``job_id``.
+    def symbol_test(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Stress a book given by tickers: returns and covariance come from the Golden Record.
 
-        Wraps ``GET /api/stress/job/{id}`` — ``status`` is one of
-        ``enqueued``/``running``/``completed``/``failed``; 404 once the
-        24h TTL elapses.
+        Wraps ``POST /api/stress/symbol/test``.
         """
-        return self._nq._request("GET", f"/api/stress/job/{job_id}")
-
-    def run(
-        self,
-        payload: dict[str, Any],
-        *,
-        poll_interval: float = 2.0,
-        timeout: float = 300.0,
-    ) -> dict[str, Any]:
-        """Submit and block until the job reaches a terminal state.
-
-        Convenience over :meth:`submit` + :meth:`job`: polls every
-        ``poll_interval`` seconds up to ``timeout`` and returns the job's
-        ``result``. Raises :class:`~nyquist.errors.NyquistError` if the job
-        fails or the timeout elapses first.
-        """
-        job_id = self.submit(payload)
-        return _poll_job(
-            self._nq,
-            f"/api/stress/job/{job_id}",
-            poll_interval=poll_interval,
-            timeout=timeout,
-        )
+        return self._nq._request("POST", "/api/stress/symbol/test", json_body=payload)
 
     def scenarios(self) -> Any:
         """List available historical crisis scenarios.
@@ -80,7 +58,7 @@ def _poll_job(
 ) -> dict[str, Any]:
     """Poll ``GET {job_path}`` until ``status`` is terminal or ``timeout`` elapses.
 
-    Shared by :meth:`Stress.run` and ``Backtest.run_async`` — the async-job
+    Used by ``Backtest.run_async`` — the async-job
     contract is identical across worker domains. Returns the job's
     ``result`` on ``completed``; raises :class:`NyquistError` on ``failed``
     (carrying the job's ``error``) or on timeout.

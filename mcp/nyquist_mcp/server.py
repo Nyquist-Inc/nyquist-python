@@ -1,4 +1,4 @@
-"""Nyquist MCP server — the agent research desk and governed quant tools over stdio.
+"""Nyquist MCP server — quantitative financial operating platform and governed quant tools over stdio.
 
 A local process a desktop client (Claude, Cursor, any MCP host) starts and
 talks to on stdin/stdout. Every tool calls the Nyquist API through the
@@ -51,7 +51,7 @@ from . import __version__
 T = TypeVar("T")
 
 INSTRUCTIONS = (
-    "Nyquist is an agent research desk for funds. Every tool here calls the Nyquist "
+    "Nyquist is a quantitative financial operating platform. Every tool here calls the Nyquist "
     "platform with the user's own API key and returns what the platform computed; "
     "none of them estimates. When no dedicated tool fits, search the governed surface "
     "with nyquist_search_tools, read the schema with nyquist_describe_tool, then run it "
@@ -74,6 +74,14 @@ READ_ONLY_VARYING = ToolAnnotations(
 RUNS_NAMED_TOOL = ToolAnnotations(
     read_only_hint=False, idempotent_hint=False, open_world_hint=True
 )
+
+#: The gateway's tool-id grammar (dot-joined slugs, ``api.zcyc.get``), same as
+#: ``nyquist.tools.TOOL_ID_PATTERN``. The id is model output and goes into the
+#: request path; one with ``/``, ``?``, ``#``, ``%`` or a ``..`` segment would
+#: steer the user's key to an endpoint outside the governed surface. Kept here,
+#: not imported, so the schema refuses it even next to an older SDK.
+TOOL_ID_PATTERN = r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$"
+TOOL_ID_MAX_LENGTH = 256
 
 _MISSING_KEY = (
     "no Nyquist API key: set NYQUIST_API_KEY in this MCP server's environment "
@@ -133,7 +141,7 @@ def build_server(
     server = MCPServer(
         name="nyquist",
         title="Nyquist",
-        description="The agent research desk for funds under $500M AUM, as MCP tools.",
+        description="Quantitative-based financial operating platform, as MCP tools.",
         version=__version__,
         website_url="https://getnyquist.com",
         instructions=INSTRUCTIONS,
@@ -267,14 +275,28 @@ def build_server(
 
     @server.tool(name="nyquist_describe_tool", annotations=READ_ONLY)
     def describe_tool(
-        tool_id: Annotated[str, Field(description="An id from nyquist_search_tools")],
+        tool_id: Annotated[
+            str,
+            Field(
+                pattern=TOOL_ID_PATTERN,
+                max_length=TOOL_ID_MAX_LENGTH,
+                description="An id from nyquist_search_tools",
+            ),
+        ],
     ) -> dict[str, Any]:
         """The parameter schema of one governed tool — read it before nyquist_call_tool."""
         return session.call("describe tool", lambda nq: nq.tools.get(tool_id))
 
     @server.tool(name="nyquist_call_tool", annotations=RUNS_NAMED_TOOL)
     def call_tool(
-        tool_id: Annotated[str, Field(description="An id from nyquist_search_tools")],
+        tool_id: Annotated[
+            str,
+            Field(
+                pattern=TOOL_ID_PATTERN,
+                max_length=TOOL_ID_MAX_LENGTH,
+                description="An id from nyquist_search_tools",
+            ),
+        ],
         parameters: Annotated[
             dict[str, Any] | None, Field(description="Arguments matching the tool's schema")
         ] = None,
@@ -304,4 +326,4 @@ def main(argv: list[str] | None = None) -> None:
     serve(base_url=settings.base_url, api_key=settings.api_key)
 
 
-__all__ = ["INSTRUCTIONS", "build_server", "main", "serve"]
+__all__ = ["INSTRUCTIONS", "TOOL_ID_PATTERN", "build_server", "main", "serve"]

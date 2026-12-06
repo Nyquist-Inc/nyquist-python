@@ -1,8 +1,8 @@
 # Nyquist — Python SDK, CLI and MCP server
 
-The agent research desk for funds under $500M AUM, from Python, the terminal
-and any MCP client. Give it a ticker: one agent argues the bull case, one the
-bear case, a judge rules, and the reasoning comes back with the call.
+Quantitative-based financial operating platform, from Python, the terminal
+and any MCP client. Multi-asset valuation, factor risk decomposition, ex-ante
+stress testing, and pre-trade decision support across 42 domains and 54 hubs.
 
 | Directory | Package | What it is |
 |---|---|---|

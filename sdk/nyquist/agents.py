@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ._path import segment
+
 if TYPE_CHECKING:
     from .client import Nyquist
 
@@ -40,7 +42,7 @@ class Agents:
         if session_id is not None:
             body["session_id"] = session_id
         return self._nq._request(
-            "POST", f"/api/agents/{agent_id}/chat", json_body=body
+            "POST", f"/api/agents/{segment(agent_id)}/chat", json_body=body
         )
 
 
